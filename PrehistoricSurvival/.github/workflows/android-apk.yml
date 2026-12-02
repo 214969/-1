@@ -1,0 +1,59 @@
+name: Build Prehistoric Survival APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-android:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Download project
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Detect Android preset
+        id: preset
+        run: |
+          PRESET=$(awk -F '"' '
+            /^\[preset\./ {name=""}
+            /^name=/ {name=$2}
+            /^platform="Android"/ {print name; exit}
+          ' export_presets.cfg)
+
+          if [ -z "$PRESET" ]; then
+            echo "::error::No Android export preset found"
+            exit 1
+          fi
+
+          echo "name=$PRESET" >> "$GITHUB_OUTPUT"
+          echo "Android preset: $PRESET"
+
+      - name: Build APK
+        run: |
+          mkdir -p build
+
+          docker run --rm \
+            -e ANDROID_PRESET="${{ steps.preset.outputs.name }}" \
+            -v "$GITHUB_WORKSPACE:/project" \
+            -w /project \
+            barichello/godot-ci:latest \
+            bash -lc '
+              set -e
+              godot --headless --path /project \
+                --export-debug "$ANDROID_PRESET" \
+                /project/build/PrehistoricSurvival.apk
+            '
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: PrehistoricSurvival-APK
+          path: build/PrehistoricSurvival.apk
+          if-no-files-found: error
