@@ -1,0 +1,73 @@
+name: Build Prehistoric Survival APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Detect project and Android preset
+        id: setup
+        run: |
+          if [ -f PrehistoricSurvival/project.godot ]; then
+            P=PrehistoricSurvival
+          elif [ -f project.godot ]; then
+            P=.
+          else
+            echo "::error::project.godot not found"
+            exit 1
+          fi
+
+          echo "project=$P" >> "$GITHUB_OUTPUT"
+
+          cd "$P"
+
+          PRESET=$(awk -F '"' '
+            /^\[preset\./ {name=""}
+            /^name=/ {name=$2}
+            /^platform="Android"/ {print name; exit}
+          ' export_presets.cfg)
+
+          if [ -z "$PRESET" ]; then
+            echo "::error::Android preset not found"
+            exit 1
+          fi
+
+          echo "preset=$PRESET" >> "$GITHUB_OUTPUT"
+
+      - name: Export Android APK
+        env:
+          P: ${{ steps.setup.outputs.project }}
+          PRESET: ${{ steps.setup.outputs.preset }}
+        run: |
+          mkdir -p "$P/build"
+
+          docker run --rm \
+            -e ANDROID_PRESET="$PRESET" \
+            -v "$GITHUB_WORKSPACE:/repo" \
+            -w "/repo/$P" \
+            barichello/godot-ci:latest \
+            bash -lc '
+              godot --headless --path . \
+                --export-debug "$ANDROID_PRESET" \
+                build/PrehistoricSurvival.apk
+            '
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: PrehistoricSurvival-APK
+          path: ${{ steps.setup.outputs.project }}/build/PrehistoricSurvival.apk
+          if-no-files-found: error
